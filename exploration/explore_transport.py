@@ -37,25 +37,21 @@ def profile_dataset(file_path: Path) -> dict:
         column: Counter() for column in CATEGORICAL_COLUMNS
     }
 
-    for chunk in pd.read_csv(
-        file_path,
-        sep=";",
-        dtype="string",
-        chunksize=CHUNK_SIZE,
-    ):
-        total_rows += len(chunk)
+    with pd.read_csv(file_path, sep=";", dtype="string", chunksize=CHUNK_SIZE,) as reader:
+        for chunk in reader:
+            total_rows += len(chunk)
 
-        # Count missing values across all columns
-        missing_counts.update(chunk.isna().sum().to_dict())
+            # Count missing values across all columns
+            missing_counts.update(chunk.isna().sum().to_dict())
 
-        # Collect unique identifiers across chunks
-        for column, entity_set in unique_entities.items():
-            entity_set.update(chunk[column].dropna().unique())
+            # Collect unique identifiers across chunks
+            for column, entity_set in unique_entities.items():
+                entity_set.update(chunk[column].dropna().unique())
 
-        # Count categorical values across chunks
-        for column, counter in category_counts.items():
-            counts = chunk[column].value_counts(dropna=False)
-            counter.update(counts.to_dict())
+            # Count categorical values across chunks
+            for column, counter in category_counts.items():
+                counts = chunk[column].value_counts(dropna=False)
+                counter.update(counts.to_dict())
 
     return {
         "total_rows": total_rows,
