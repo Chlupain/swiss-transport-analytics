@@ -110,3 +110,35 @@ On 13 December, journey `ch:1:sjyid:100008:plan1:11` lists Monthey-En Place (`85
 
 Adding scheduled arrival time distinguishes all rows in this file, but 14,450 rows lack that field. None of the four candidates qualifies as a primary key. Adding the operating day cannot distinguish records within this single-day sample.
 
+## SQL-based business key validation
+
+The initial profiling showed that scheduled arrival times
+were missing in 14,450 railway records, preventing their
+direct use as part of a primary key.
+
+To address this issue, the following composite business
+key was evaluated in PostgreSQL:
+
+- Operating date
+- Journey identifier
+- Stop identifier
+- Scheduled event time
+
+The scheduled event time is derived using
+\`COALESCE(ankunftszeit, abfahrtszeit)\`, allowing the
+scheduled departure time to serve as a fallback when
+the scheduled arrival time is missing.
+
+### Validation results
+
+| Validation check | Result |
+|---|---:|
+| Incomplete key combinations | 0 |
+| Duplicate key combinations | 0 |
+
+The proposed business key was complete and unique across
+all 168,230 railway records from 13 December 2026.
+
+Further validation across multiple operating days and
+after timestamp conversion is required before enforcing
+a unique constraint.
