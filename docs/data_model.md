@@ -1,6 +1,6 @@
 # Railway Data Model
 
-The warehouse supports analysis of train punctuality, measurement coverage and cancellations. The [dimension definitions](../sql/07_create_dimensions.sql) cover five dimensions in the `analytics` schema. The fact table below is the proposed next step.
+The warehouse supports analysis of train punctuality, measurement coverage and cancellations. The [dimension definitions](../sql/07_create_dimensions.sql) cover five dimensions in the `analytics` schema. The [fact table definition](../sql/08_create_facts.sql) links stop events to these dimensions.
 
 ## Business Process and Grain
 
@@ -8,7 +8,7 @@ One row in `analytics.fact_stop_events` represents one recorded event for a jour
 
 Count distinct pairs of operating day and trip ID to count journeys. A single journey can have several cancellation flags, so a count of flagged events can exceed the number of affected journeys.
 
-## Proposed Star Schema
+## Star Schema
 
 Each dimension joins directly to the fact table. Scheduled arrival and scheduled departure use separate foreign keys to the same time dimension.
 
@@ -24,7 +24,7 @@ Each dimension joins directly to the fact table. Scheduled arrival and scheduled
 
 ### Fact Table
 
-The proposed `analytics.fact_stop_events` table combines dimension references with event-level timestamps, status flags and delay measures.
+The `analytics.fact_stop_events` table combines dimension references with event-level timestamps, status flags and delay measures.
 
 | Role | Columns |
 |---|---|
@@ -64,7 +64,7 @@ The [functional dependency analysis](../sql/06_dimension_analysis.sql) showed th
 
 Joining on `line_id = '100'` alone would match all three rows for a single event. Within this export, each pair of `operator_id` and `line_id` mapped to one line name and one train type.
 
-The pair is therefore a candidate business key for `dim_line`. The table stores the label and train type together so analysts can group events by either attribute through one join. The fact table will reference the generated `line_key`. The composite uniqueness constraint remains pending validation across additional operating days.
+The pair is therefore a candidate business key for `dim_line`. The table stores the label and train type together so analysts can group events by either attribute through one join. The fact table references the generated `line_key`. The composite uniqueness constraint remains pending validation across additional operating days.
 
 ### Date Dimension
 
@@ -88,7 +88,7 @@ The star schema keeps common reporting queries simple. For example, a single joi
 
 ### Surrogate Keys vs. Natural Keys
 
-Generated keys identify operators, stops and lines. The proposed fact table also uses a generated event key. Source identifiers remain available for matching incoming records. Dates and minute slots have stable, directly computable keys.
+Generated keys identify operators, stops and lines. The fact table also uses a generated event key. Source identifiers remain available for matching incoming records. Dates and minute slots have stable, directly computable keys.
 
 ### Degenerate Dimensions
 
@@ -107,3 +107,9 @@ Each required dimension lookup must return exactly one row. The load should chec
 The proposed event business key combines `operational_date`, `trip_id`, `stop_id` and `scheduled_event_time`. The event time uses the scheduled arrival when available and otherwise falls back to the scheduled departure. A missing arrival still leaves the arrival time key and arrival delay empty.
 
 The [initial exploration](data_exploration.md) identified repeat visits that make the time component necessary. Validate the candidate key across additional operating days before enforcing uniqueness.
+
+### Fact Table Constraints
+
+PostgreSQL generates both time keys from their respective scheduled timestamps. A missing timestamp yields a NULL key. The generated event time must be present, so every row requires at least one scheduled timestamp. Omit these three generated columns and the identity key from the fact load.
+
+All six foreign keys restrict deletion of referenced dimension rows. The load must still check that the operator and line belong together. Each measurement flag follows the eligibility rules in staging. For eligible events, the stored signed delay must equal the reported timestamp minus the scheduled timestamp in whole seconds. Other events require a NULL delay.
