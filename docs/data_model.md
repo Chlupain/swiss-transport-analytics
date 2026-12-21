@@ -64,7 +64,7 @@ The [functional dependency analysis](../sql/06_dimension_analysis.sql) showed th
 
 Joining on `line_id = '100'` alone would match all three rows for a single event. Within this export, each pair of `operator_id` and `line_id` mapped to one public label and one train type.
 
-Expanding the sample to 1,098,699 events from 13–18 December 2026 revealed 13 operator and line ID pairs with multiple labels. Ten also had multiple train types. None of these conflicts occurred within a single operating day. For example, operator `80:8006D6` reported ID `22971` as RE87 on 15 December, RE20 on 16–17 December and RE87 again on 18 December.
+Expanding the sample to 1,098,699 source rows from 13–18 December 2026 revealed 13 operator and line ID pairs with multiple labels. Ten also had multiple train types. None of these conflicts occurred within a single operating day. For example, operator `80:8006D6` reported ID `22971` as RE87 on 15 December, RE20 on 16–17 December and RE87 again on 18 December.
 
 Each row in `dim_line` represents an observed combination of `operator_id`, `line_id`, `line_name` and `train_type`. A unique index enforces this grain. The fact load matches all four fields to obtain `line_key`. A returning combination reuses its existing key. This preserves the label reported for each event without assuming that a change in label represents a permanent change to a physical route.
 
@@ -104,13 +104,31 @@ The [staging view](staging.md) calculates signed delays in seconds. Negative val
 
 The project defines a punctual arrival as a measured arrival with a delay below 180 seconds. Reports should divide the number of punctual arrivals by all measured arrivals in the selected group. Return NULL when the denominator is zero. Computing the ratio from event counts gives each measured arrival equal weight.
 
-### Data Integrity
+### Stop Event Identity
 
-Each required dimension lookup must return exactly one row. The load should check that joins preserve the event count and that the selected line belongs to the event's operator.
+The [initial exploration](data_exploration.md) identified journeys that visit the same stop twice. The event business key therefore includes the scheduled time of each visit. The scheduled arrival takes precedence. If it is missing, the scheduled departure supplies the event time while the arrival time key and arrival delay remain NULL.
 
-The proposed event business key combines `operational_date`, `trip_id`, `stop_id` and `scheduled_event_time`. The event time uses the scheduled arrival when available and otherwise falls back to the scheduled departure. A missing arrival still leaves the arrival time key and arrival delay empty.
+| Layer | Columns used to identify a stop event |
+|---|---|
+| Staging | `operational_date`, `trip_id`, `stop_id`, `scheduled_event_time` |
+| Fact table | `operational_date`, `trip_id`, `stop_key`, `scheduled_event_time` |
 
-The [initial exploration](data_exploration.md) identified repeat visits that make the time component necessary. Validate the candidate key across additional operating days before enforcing uniqueness.
+The fact load resolves each source `stop_id` to a unique `dim_stop.stop_key`. The composite unique index `uq_stop_event` enforces the warehouse combination. The generated `event_key` serves as the primary key.
+
+### Validation Before Fact Loading
+
+The [duplicate investigation](../sql/09a_investigate_duplicates.sql) identified 77 excess rows across three THURBO S1 journeys on 18 December 2026. All 77 were already present in the raw table. The [deduplicated view](../sql/09b_deduplicate_railway.sql) removes exact copies across all staging columns. It preserves rows that share a business key but differ in other attributes so that conflicts remain detectable.
+
+| Check across 13–18 December 2026 | Result |
+|---|---:|
+| Raw rows | 1,098,699 |
+| Staging rows | 1,098,699 |
+| Distinct staging events | 1,098,622 |
+| Incomplete or repeated business keys after deduplication | 0 |
+| Rows after operator, stop, line and date lookups | 1,098,622 |
+| Missing operator, stop, line or date matches | 0 |
+
+All four lookups preserved the event count. These checks establish the expected input for the initial fact load. Repeat them for new operating days and verify the loaded facts separately.
 
 ### Fact Table Constraints
 

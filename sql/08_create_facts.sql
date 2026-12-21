@@ -80,6 +80,17 @@ CREATE TABLE IF NOT EXISTS analytics.fact_stop_events (
     )
 );
 
+-- Enforce uniqueness of recorded stop events after
+-- exact duplicate removal in the staging layer.
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_stop_event
+ON analytics.fact_stop_events (
+    operational_date,
+    trip_id,
+    stop_key,
+    scheduled_event_time
+);
+
 -- Candidate business key. Validate across several operating days before enabling.
 -- ALTER TABLE analytics.fact_stop_events
 --     ADD CONSTRAINT uq_stop_event
