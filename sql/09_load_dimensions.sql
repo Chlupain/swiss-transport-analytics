@@ -72,4 +72,127 @@ FROM GENERATE_SERIES(
 ) AS t(generated_date)
 ON CONFLICT (calendar_date) DO NOTHING;
 
+-- ============================================================
+-- Operator dimension
+-- Apply SCD Type 1 updates using the latest available records.
+-- ============================================================
+
+INSERT INTO analytics.dim_operator AS target (
+    operator_id,
+    operator_abbreviation,
+    operator_name
+)
+SELECT DISTINCT ON (operator_id)
+    operator_id,
+    operator_abbreviation,
+    operator_name
+FROM staging.railway
+WHERE operator_id IS NOT NULL
+ORDER BY
+    operator_id,
+    operational_date DESC NULLS LAST
+
+ON CONFLICT (operator_id)
+DO UPDATE SET
+    operator_abbreviation = EXCLUDED.operator_abbreviation,
+    operator_name = EXCLUDED.operator_name
+WHERE
+    target.operator_abbreviation IS DISTINCT FROM EXCLUDED.operator_abbreviation
+    OR target.operator_name IS DISTINCT FROM EXCLUDED.operator_name;
+
+
+-- ============================================================
+-- Stop dimension
+-- Apply SCD Type 1 updates while preserving known SLOIDs.
+-- ============================================================
+
+WITH latest_stops AS (
+    SELECT DISTINCT ON (stop_id)
+        stop_id,
+        stop_name
+    FROM staging.railway
+    WHERE stop_id IS NOT NULL
+      AND stop_name IS NOT NULL
+    ORDER BY
+        stop_id,
+        operational_date DESC NULLS LAST,
+        stop_name
+),
+
+latest_sloids AS (
+    SELECT DISTINCT ON (stop_id)
+        stop_id,
+        swiss_location_id
+    FROM staging.railway
+    WHERE stop_id IS NOT NULL
+      AND swiss_location_id IS NOT NULL
+    ORDER BY
+        stop_id,
+        operational_date DESC NULLS LAST,
+        swiss_location_id
+)
+
+INSERT INTO analytics.dim_stop AS target (
+    stop_id,
+    stop_name,
+    swiss_location_id
+)
+
+SELECT
+    s.stop_id,
+    s.stop_name,
+    sl.swiss_location_id
+FROM latest_stops s
+LEFT JOIN latest_sloids sl
+    ON s.stop_id = sl.stop_id
+
+ON CONFLICT (stop_id)
+DO UPDATE SET
+    stop_name = EXCLUDED.stop_name,
+    swiss_location_id = COALESCE(
+        EXCLUDED.swiss_location_id,
+        target.swiss_location_id
+    )
+WHERE
+    target.stop_name IS DISTINCT FROM EXCLUDED.stop_name
+    OR (
+        EXCLUDED.swiss_location_id IS NOT NULL
+        AND target.swiss_location_id
+            IS DISTINCT FROM EXCLUDED.swiss_location_id
+    );
+
+-- ============================================================
+-- Line dimension
+-- Preserve distinct service classifications across operating
+-- days using a composite business key.
+-- ============================================================
+
+INSERT INTO analytics.dim_line (
+    operator_id,
+    line_id,
+    line_name,
+    train_type,
+    transport_type
+)
+SELECT DISTINCT
+    operator_id,
+    line_id,
+    line_name,
+    train_type,
+    transport_type
+FROM staging.railway
+WHERE operator_id IS NOT NULL
+    AND line_id IS NOT NULL
+    AND line_name IS NOT NULL
+    AND train_type IS NOT NULL
+    AND transport_type IS NOT NULL
+
+ON CONFLICT (
+    operator_id,
+    line_id,
+    line_name,
+    train_type
+)
+DO NOTHING;
+
 COMMIT;
