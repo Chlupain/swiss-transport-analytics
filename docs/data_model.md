@@ -62,9 +62,13 @@ The [functional dependency analysis](../sql/06_dimension_analysis.sql) showed th
 | 85:47 | 100 | S60 | S |
 | 85:93 | 100 | R40 | R |
 
-Joining on `line_id = '100'` alone would match all three rows for a single event. Within this export, each pair of `operator_id` and `line_id` mapped to one line name and one train type.
+Joining on `line_id = '100'` alone would match all three rows for a single event. Within this export, each pair of `operator_id` and `line_id` mapped to one public label and one train type.
 
-The pair is therefore a candidate business key for `dim_line`. The table stores the label and train type together so analysts can group events by either attribute through one join. The fact table references the generated `line_key`. The composite uniqueness constraint remains pending validation across additional operating days.
+Expanding the sample to 1,098,699 events from 13–18 December 2026 revealed 13 operator and line ID pairs with multiple labels. Ten also had multiple train types. None of these conflicts occurred within a single operating day. For example, operator `80:8006D6` reported ID `22971` as RE87 on 15 December, RE20 on 16–17 December and RE87 again on 18 December.
+
+Each row in `dim_line` represents an observed combination of `operator_id`, `line_id`, `line_name` and `train_type`. A unique index enforces this grain. The fact load matches all four fields to obtain `line_key`. A returning combination reuses its existing key. This preserves the label reported for each event without assuming that a change in label represents a permanent change to a physical route.
+
+The current pipeline accepts rail records only, so `transport_type` is constant. Revisit the key before adding other modes. See [dimension loading](dimension_loading.md) for the loading rules.
 
 ### Date Dimension
 
@@ -110,6 +114,6 @@ The [initial exploration](data_exploration.md) identified repeat visits that mak
 
 ### Fact Table Constraints
 
-PostgreSQL generates both time keys from their respective scheduled timestamps. A missing timestamp yields a NULL key. The generated event time must be present, so every row requires at least one scheduled timestamp. Omit these three generated columns and the identity key from the fact load.
+PostgreSQL generates both minute keys from their respective scheduled timestamps. A missing timestamp yields a NULL key. The generated event time must be present, so every row requires at least one scheduled timestamp. Omit these three generated columns and the identity key from the fact load.
 
 All six foreign keys restrict deletion of referenced dimension rows. The load must still check that the operator and line belong together. Each measurement flag follows the eligibility rules in staging. For eligible events, the stored signed delay must equal the reported timestamp minus the scheduled timestamp in whole seconds. Other events require a NULL delay.

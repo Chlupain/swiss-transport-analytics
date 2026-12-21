@@ -42,6 +42,13 @@ CREATE TABLE IF NOT EXISTS analytics.dim_line (
     transport_type TEXT NOT NULL
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS uq_line_service
+ON analytics.dim_line (
+    operator_id,
+    line_id,
+    line_name,
+    train_type
+);
 
 -- ============================================================
 -- Date dimension

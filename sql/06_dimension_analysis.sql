@@ -91,3 +91,91 @@ FROM staging.railway AS r
 JOIN examples AS e ON e.line_id = r.line_id
 GROUP BY r.line_id, r.operator_id, r.line_name, r.train_type
 ORDER BY r.line_id, r.operator_id, r.line_name, r.train_type;
+
+-- Q11. Analyse Swiss Location ID coverage by stop identifier prefix.
+
+SELECT
+    LEFT(stop_id, 2) AS country_prefix,
+
+    COUNT(*) AS total_stops,
+
+    COUNT(swiss_location_id) AS stops_with_sloid,
+
+    COUNT(*) FILTER (
+        WHERE swiss_location_id IS NULL
+    ) AS stops_without_sloid,
+
+    ROUND(
+        100.0 * COUNT(swiss_location_id) / COUNT(*),
+        2
+    ) AS coverage_pct
+
+FROM analytics.dim_stop
+
+WHERE stop_id ~ '^[0-9]{7}([0-9]{2})?$'
+
+GROUP BY LEFT(stop_id, 2)
+
+ORDER BY total_stops DESC;
+
+-- Q12. Inspect conflicting line attributes across operating days.
+
+WITH conflicting_lines AS (
+    SELECT
+        operator_id,
+        line_id
+    FROM staging.railway
+    GROUP BY operator_id, line_id
+    HAVING COUNT(DISTINCT line_name) > 1
+        OR COUNT(DISTINCT train_type) > 1
+)
+
+SELECT
+    r.operational_date,
+    r.operator_id,
+    r.line_id,
+    r.line_name,
+    r.train_type,
+    COUNT(*) AS event_count
+
+FROM staging.railway r
+
+JOIN conflicting_lines c
+    ON r.operator_id = c.operator_id
+    AND r.line_id = c.line_id
+
+GROUP BY
+    r.operational_date,
+    r.operator_id,
+    r.line_id,
+    r.line_name,
+    r.train_type
+
+ORDER BY
+    r.operator_id,
+    r.line_id,
+    r.operational_date;
+
+-- Q13 Check whether line attributes also conflict within the same operating day.
+
+SELECT
+    operational_date,
+    operator_id,
+    line_id,
+    COUNT(DISTINCT line_name) AS label_count,
+    COUNT(DISTINCT train_type) AS train_type_count
+
+FROM staging.railway
+
+GROUP BY
+    operational_date,
+    operator_id,
+    line_id
+
+HAVING COUNT(DISTINCT line_name) > 1
+    OR COUNT(DISTINCT train_type) > 1
+
+ORDER BY
+    operational_date,
+    operator_id,
+    line_id;
